@@ -1,0 +1,77 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---- The league owner ----
+    // Replace the address below with the Google account you sign in to admin.html with.
+    // Edit it in the Firebase console only; this copy of the file sits in a public repo.
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email == "OWNER-EMAIL@example.com"
+        && request.auth.token.email_verified == true;
+    }
+    function signedIn() { return request.auth != null; }
+
+    // ---- Online fights ----
+    match /fights/{code} {
+      // Anyone who opens the site (signed in anonymously) can watch a fight.
+      allow read: if signedIn();
+
+      // Whoever creates a fight is its Red corner, and Blue starts empty.
+      allow create: if signedIn()
+        && request.resource.data.owners.red == request.auth.uid
+        && request.resource.data.owners.blue == null;
+
+      // Only the two players can change a fight. A third person can only claim an empty Blue corner.
+      // Nobody can change who holds Red, or take Blue once it's claimed.
+      allow update: if signedIn()
+        && request.resource.data.owners.red == resource.data.owners.red
+        && (resource.data.owners.blue == null || request.resource.data.owners.blue == resource.data.owners.blue)
+        && (request.auth.uid == resource.data.owners.red
+            || request.auth.uid == resource.data.owners.blue
+            || (resource.data.owners.blue == null && request.resource.data.owners.blue == request.auth.uid));
+
+      // Red can delete her fight; the league owner can clear out any fight.
+      allow delete: if (signedIn() && request.auth.uid == resource.data.owners.red) || isAdmin();
+    }
+
+    // ---- Season record ----
+    match /results/{id} {
+      allow read: if signedIn();
+      // Anyone on the site can report a finished fight once. Reports can't be edited afterwards,
+      // except by the league owner (who can reject or delete one).
+      allow create: if signedIn()
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.status == "reported"
+        && request.resource.data.season is string
+        && request.resource.data.text is string && request.resource.data.text.size() < 6000;
+      allow update, delete: if isAdmin();
+    }
+
+    // ---- Character submissions ----
+    match /submissions/{id} {
+      // A player sees her own submissions; the league owner sees all of them.
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == "pending"
+        && request.resource.data.adults == true
+        && request.resource.data.row is string && request.resource.data.row.size() < 4000;
+      allow update, delete: if isAdmin();
+    }
+    match /submissionArt/{id} {
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.data is string
+        && request.resource.data.data.size() < 950000;
+      allow delete: if isAdmin();
+    }
+
+    // ---- Approved art, shown on the site ----
+    match /art/{key} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+  }
+}
