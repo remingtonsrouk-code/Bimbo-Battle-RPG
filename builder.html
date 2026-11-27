@@ -481,7 +481,7 @@ function renderSend() {
   $("#sendBtn").disabled = !Submit.ready || Submit.busy || !ready;
   $("#sendMsg").textContent = Submit.error ? Submit.error : !Submit.ready ? "Connecting…" : !ready ? "Finish steps 1–5 first." : `${n} picture${n === 1 ? "" : "s"} attached.`;
   $("#mySubs").replaceChildren(...(Submit.mine.length ? [el("span", { class: "label" }, "Sent from this browser")] : []),
-    ...Submit.mine.map(x => el("div", {}, `${x.name} · `, el("span", { class: "st-" + x.status }, x.status === "pending" ? "waiting for the league owner" : x.status), x.note ? ` · ${x.note}` : "")));
+    ...Submit.mine.map(x => el("div", {}, `${x.kind === "art" ? "New art for " : ""}${x.name} · `, el("span", { class: "st-" + x.status }, x.status === "pending" ? "waiting for the league owner" : x.status), x.note ? ` · ${x.note}` : "")));
 }
 $("#sendBtn").addEventListener("click", async () => {
   if (!$("#t-adult").checked || !$("#t-own").checked) { toast("Tick both boxes to submit."); return; }

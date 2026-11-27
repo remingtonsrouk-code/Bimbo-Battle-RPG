@@ -247,6 +247,12 @@ The roster itself still changes only when you update the sheet. The academy reco
 
 **Players.** At the end of the fighter guide (`builder.html`), a player can upload up to four pictures in step 7 (roster, fight, 0 integrity, B-KO), then fill in **Submit to the league** in step 8. She has to confirm that every character in the pictures is an adult (18 or older), and that she made the pictures or has permission to use them and they don't depict a real person. She sees her submission's status (waiting, approved or rejected, plus your note) the next time she opens the guide in the same browser.
 
+**New art for an existing character.** On the **Roster** tab, every character card has a **Send new art** button (once Firebase is connected). Pick a picture for any of the four slots, tick the two confirmations and click **Send to the DM**. It goes to the same queue on admin.html, marked **New art**.
+
+The DM can also add art directly: on admin.html, open **Art**, type the character's name, pick the slot and choose the picture. The art name is made for you, such as `db:ava-fight`.
+
+Either way, art names follow one pattern: the character's name, then `-fight`, `-zero` or `-bko` (nothing for the roster picture). If her art cells already hold those `db:` names, approved pictures show on the site straight away, with no sheet change. The first time, paste the `db:` names into her Art, Fight Art, Zero Art and B-KO Art cells.
+
 **You.** Open `admin.html` on the site and sign in with Google.
 - **Submissions**: each pending fighter with her summary and pictures.
   - **Approve** copies her pictures into the art library under the **Art name** (for example `velvet`, `velvet-fight`, `velvet-zero`, `velvet-bko`). Then **Copy roster row** gives you her row with `db:` art names already in the art columns. Paste it into the Roster tab.

@@ -80,7 +80,7 @@ async function approve(sub) {
     for (const [slot, id] of Object.entries(sub.art || {})) {
       const key = prefix + SLOT_SUFFIX[slot];
       const existing = await A.db.collection("art").doc(key).get();
-      if (existing.exists) throw new Error(`Art "${key}" already exists. Change the art name and approve again.`);
+      if (existing.exists && sub.kind !== "art") throw new Error(`Art "${key}" already exists. Change the art name and approve again.`);
       const src = await A.db.collection("submissionArt").doc(id).get();
       const data = src.exists ? safeImg(src.data().data) : "";
       if (data) { keys[slot] = key; datas[slot] = data; }
@@ -89,7 +89,7 @@ async function approve(sub) {
       await A.db.collection("art").doc(key).set({ data: datas[slot], name: sub.name, slot, from: sub.id, approvedAt: Date.now() });
     await A.db.collection("submissions").doc(sub.id).update({ status: "approved", artKeys: keys, note: A.notes[sub.id] || "", decidedAt: Date.now() });
     Object.assign(sub, { status: "approved", artKeys: keys, note: A.notes[sub.id] || "" });
-    toast(`Approved ${sub.name}. Copy her roster row into the sheet.`);
+    toast(sub.kind === "art" ? `Approved new art for ${sub.name}: ${Object.values(keys).map(k => "db:" + k).join(", ")}. Show Approved to copy them.` : `Approved ${sub.name}. Copy her roster row into the sheet.`);
   } catch (e) { toast(e.message && !/permission/i.test(e.message) ? e.message : adminError(e)); }
   A.busy = false; render();
 }
@@ -112,19 +112,19 @@ function renderSubs() {
   if (!A.subs) return h("div", { class: "empty" }, "Loading submissions…");
   const list = A.subs.filter(s => A.subFilter === "all" || s.status === A.subFilter);
   return h("div", { class: "stack" },
-    h("div", { class: "toolbar" }, h("h2", {}, "Fighter submissions"),
+    h("div", { class: "toolbar" }, h("h2", {}, "Submissions"),
       h("div", { class: "row" },
         h("select", { "aria-label": "Show", onchange: e => { A.subFilter = e.target.value; render(); } },
           ["pending", "approved", "rejected", "all"].map(v => h("option", { value: v, selected: A.subFilter === v }, v === "all" ? "All" : v[0].toUpperCase() + v.slice(1)))),
         h("button", { class: "btn small", onclick: () => { A.subs = null; render(); loadSubs(); } }, "Refresh"))),
-    h("p", { class: "source-line", style: "margin:0" }, "Approving copies her pictures into the Art library under the art name below and gives you her roster row with db: art keys filled in. Paste the row into the Roster tab yourself; the sheet stays yours."),
+    h("p", { class: "source-line", style: "margin:0" }, "New characters: approving copies her pictures into the Art library under the art name below and gives you her roster row with db: art names filled in. New art for an existing character: approving saves the pictures under the art name, replacing any pictures already saved under those names. If her art cells already use those db: names, the site shows the new pictures straight away; if not, paste the db: names into her art cells."),
     list.length ? list.map(sub => {
       const keys = sub.artKeys || {}, slots = Object.keys(sub.art || {});
       return h("div", { class: "adm-item" },
         h("div", { class: "row", style: "justify-content:space-between" },
-          h("h3", {}, sub.name || "(no name)"),
+          h("h3", {}, sub.kind === "art" ? `New art: ${sub.name || "(no name)"}` : (sub.name || "(no name)")),
           h("span", { class: "label st-" + sub.status }, sub.status)),
-        h("div", { class: "muted", style: "font-size:13px" }, `${sub.stable || "No stable"} · from ${sub.player || "unnamed player"} · ${new Date(sub.createdAt).toLocaleString()} · confirmed adults and art rights: ${sub.adults && sub.ownArt ? "yes" : "no"}`),
+        h("div", { class: "muted", style: "font-size:13px" }, `${sub.kind === "art" ? `Existing character, sheet row ${sub.sheetRow || "?"}` : (sub.stable || "No stable")} · from ${sub.player || "unnamed player"} · ${new Date(sub.createdAt).toLocaleString()} · confirmed adults and art rights: ${sub.adults && sub.ownArt ? "yes" : "no"}`),
         h("pre", { class: "out", style: "white-space:pre-wrap;margin:0" }, sub.summary || ""),
         slots.length ? h("div", { class: "thumbs" }, slots.map(slot => {
           const d = artFor(sub.art[slot]);
@@ -138,7 +138,8 @@ function renderSubs() {
             h("input", { type: "text", value: A.notes[sub.id] || "", oninput: e => { A.notes[sub.id] = e.target.value; } }))) : sub.note ? h("div", { class: "muted" }, "Note: " + sub.note) : null,
         h("div", { class: "row" },
           sub.status === "pending" ? [h("button", { class: "btn primary small", disabled: A.busy, onclick: () => approve(sub) }, "Approve"), h("button", { class: "btn small danger", disabled: A.busy, onclick: () => reject(sub) }, "Reject")] : null,
-          h("button", { class: "btn small", onclick: () => copyText(rowWithKeys(sub, keys), "Roster row") }, sub.status === "approved" ? "Copy roster row" : "Copy roster row (no art keys yet)"),
+          sub.kind === "art" ? (sub.status === "approved" ? Object.entries(keys).map(([slot, key]) => h("button", { class: "btn small", onclick: () => copyText("db:" + key, SLOT_LABEL[slot] + " art name") }, `Copy ${SLOT_LABEL[slot]} cell: db:${key}`)) : null)
+            : h("button", { class: "btn small", onclick: () => copyText(rowWithKeys(sub, keys), "Roster row") }, sub.status === "approved" ? "Copy roster row" : "Copy roster row (no art keys yet)"),
           h("button", { class: "btn small danger", onclick: () => removeSub(sub) }, "Delete")));
     }) : h("div", { class: "empty" }, "Nothing here."));
 }
@@ -183,13 +184,14 @@ async function loadArt() {
   catch (e) { A.art = null; toast(adminError(e)); }
   render();
 }
-const upload = { key: "", data: "" };
+const upload = { key: "", data: "", who: "", slot: "fart" };
+const uploadKey = () => upload.who.trim() ? slugify(upload.who) + SLOT_SUFFIX[upload.slot] : slugify(upload.key);
 async function saveUpload() {
-  const key = slugify(upload.key);
-  if (!upload.data || !upload.key.trim()) { toast("Choose a picture and give it a name."); return; }
+  const key = uploadKey();
+  if (!upload.data || !(upload.who.trim() || upload.key.trim())) { toast("Choose a picture, and a character or an art name."); return; }
   try {
     await A.db.collection("art").doc(key).set({ data: upload.data, name: key, slot: "", from: "admin", approvedAt: Date.now() });
-    toast(`Saved. Put db:${key} in an art column.`); upload.key = ""; upload.data = ""; loadArt();
+    toast(`Saved as db:${key}. If her art cell already says that, the site shows it now.`); upload.key = ""; upload.data = ""; loadArt();
   } catch (e) { toast(adminError(e)); }
 }
 function renderArt() {
@@ -200,8 +202,11 @@ function renderArt() {
       h("div", { class: "row" },
         h("input", { type: "file", accept: "image/*", onchange: async e => { const f = e.target.files[0]; if (!f) return; try { upload.data = await Submit.shrink(f); render(); } catch (err) { toast(err.message); } } }),
         upload.data ? h("img", { src: upload.data, alt: "", style: "width:45px;height:60px;object-fit:cover;border-radius:4px" }) : null,
-        h("label", { class: "field" }, h("span", { class: "label" }, "Art name"), h("input", { type: "text", value: upload.key, placeholder: "e.g. n07-fight", oninput: e => { upload.key = e.target.value; } })),
-        h("button", { class: "btn small primary", onclick: saveUpload }, "Save"))),
+        h("label", { class: "field" }, h("span", { class: "label" }, "Character"), h("input", { type: "text", value: upload.who, placeholder: "e.g. Ava", oninput: e => { upload.who = e.target.value; } })),
+        h("label", { class: "field" }, h("span", { class: "label" }, "Slot"), h("select", { onchange: e => { upload.slot = e.target.value; render(); } }, Object.entries(SLOT_LABEL).map(([k, v]) => h("option", { value: k, selected: upload.slot === k }, v)))),
+        h("label", { class: "field" }, h("span", { class: "label" }, "Or an art name"), h("input", { type: "text", value: upload.key, placeholder: "e.g. n07-fight", oninput: e => { upload.key = e.target.value; } })),
+        h("button", { class: "btn small primary", onclick: saveUpload }, "Save")),
+      h("p", { class: "muted", style: "margin:0;font-size:13px" }, "With a character, the art name is made for you: Ava + Fight saves as db:ava-fight. Saving over a name that already exists replaces that picture everywhere it's used.")),
     A.art === "loading" ? h("div", { class: "empty" }, "Loading…") : Array.isArray(A.art) ? (A.art.length ? h("div", { class: "art-grid" }, A.art.map(a => h("div", { class: "thumb" },
       h("img", { src: safeImg(a.data), alt: a.key }), h("span", { class: "num" }, "db:" + a.key),
       h("div", { class: "row" }, h("button", { class: "btn small", onclick: () => copyText("db:" + a.key, "Art name") }, "Copy"),

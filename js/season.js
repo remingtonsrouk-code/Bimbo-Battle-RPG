@@ -117,3 +117,56 @@ const ArtDb = {
     return null;
   }
 };
+
+/** New art for a character who's already on the roster. Goes to the DM's queue on admin.html, like a new character. */
+const ArtSend = {
+  open: null, uploads: {}, player: "", adults: false, own: false, busy: false, msg: "",
+  toggle(f) { this.open = this.open === f.id ? null : f.id; this.uploads = {}; this.msg = ""; render(); },
+  async pick(slot, file) {
+    try { this.uploads[slot] = await Submit.shrink(file); this.msg = ""; } catch (e) { this.msg = e.message; }
+    render();
+  },
+  async send(f) {
+    const slots = Object.keys(this.uploads);
+    if (!slots.length) { toast("Add at least one picture."); return; }
+    if (!this.adults || !this.own) { toast("Tick both boxes to send."); return; }
+    this.busy = true; render();
+    try {
+      const ids = {};
+      for (const slot of slots) {
+        const ref = await Online.db.collection("submissionArt").add({ uid: Online.uid, slot, data: this.uploads[slot], createdAt: Date.now() });
+        ids[slot] = ref.id;
+      }
+      const label = Object.fromEntries(ART_SLOTS);
+      await Online.db.collection("submissions").add({
+        uid: Online.uid, status: "pending", kind: "art", createdAt: Date.now(), player: this.player.trim(),
+        name: f.name, stable: f.stable || "", sheetRow: f.row || null, row: "",
+        summary: `New art for ${f.name} (sheet row ${f.row || "?"}): ${slots.map(s => label[s]).join(", ")}`,
+        art: ids, adults: true, ownArt: true, note: ""
+      });
+      toast("Sent to the DM for approval."); this.open = null; this.uploads = {}; this.adults = false; this.own = false;
+    } catch (e) { toast(/permission/i.test(e.code || e.message || "") ? "Firebase refused it. Check that the rules are published." : (e.message || "Couldn't send it.")); }
+    this.busy = false; render();
+  }
+};
+function artSendPanel(f) {
+  if (!Online.ready) return null;
+  const S = ArtSend;
+  if (S.open !== f.id) return h("div", {}, h("button", { class: "btn small", onclick: () => S.toggle(f) }, "Send new art"));
+  return h("div", { class: "art-send stack", style: "gap:8px" },
+    h("div", { class: "label" }, `New art for ${f.name}`),
+    h("p", { class: "muted", style: "margin:0;font-size:13px" }, "Pick a picture for each slot you want to change. Pictures are shrunk to 600×800 and go to the DM; nothing changes on the site until the DM approves them."),
+    ART_SLOTS.map(([slot, label]) => h("div", { class: "art-slot" },
+      h("span", { class: "art-slot-name" }, label),
+      S.uploads[slot] ? h("img", { src: S.uploads[slot], alt: "", class: "art-thumb" }) : null,
+      h("input", { type: "file", accept: "image/*", "aria-label": label, onchange: e => { const file = e.target.files[0]; if (file) S.pick(slot, file); } }),
+      S.uploads[slot] ? h("button", { class: "btn small", onclick: () => { delete S.uploads[slot]; render(); } }, "Remove") : null)),
+    h("label", { class: "field" }, h("span", { class: "label" }, "Your name or handle"),
+      h("input", { type: "text", value: S.player, oninput: e => { S.player = e.target.value; } })),
+    h("label", { class: "check-line" }, h("input", { type: "checkbox", checked: S.adults, onchange: e => { S.adults = e.target.checked; } }), " Every character in these pictures is an adult (21 or older)."),
+    h("label", { class: "check-line" }, h("input", { type: "checkbox", checked: S.own, onchange: e => { S.own = e.target.checked; } }), " I made these pictures or have permission to use them, and they don't depict a real person."),
+    S.msg ? h("div", { class: "warn-note" }, S.msg) : null,
+    h("div", { class: "row" },
+      h("button", { class: "btn small primary", disabled: S.busy, onclick: () => S.send(f) }, S.busy ? "Sending…" : "Send to the DM"),
+      h("button", { class: "btn small", onclick: () => S.toggle(f) }, "Cancel")));
+}

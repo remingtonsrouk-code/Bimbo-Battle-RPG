@@ -583,7 +583,8 @@ function fighterCard(f) {
       h("dt", {}, "Sheet"), h("dd", { class: "num" }, `Row ${f.row}`)),
     f.conditions.length ? h("div", { class: "chips" }, f.conditions.map(c => h("span", { class: "chip warn" }, `${c.name} · ${c.left} recoveries`))) : null,
     f.notes ? h("div", { class: "muted", style: "font-size:13px" }, f.notes) : null,
-    f.warnings.length ? h("div", { class: "warn-box" }, f.warnings.map(w => h("div", {}, w))) : null);
+    f.warnings.length ? h("div", { class: "warn-box" }, f.warnings.map(w => h("div", {}, w))) : null,
+    artSendPanel(f));
 }
 function rollRecovery() {
   const S = app.settings;
